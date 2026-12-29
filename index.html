@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QA Casebook</title>
+<style>
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #17233a; background: #f3f6fa; }
+main { max-width: 960px; margin: auto; padding: 1.5rem; }
+h1, h2 { line-height: 1.2; }
+.card, .case { background: white; border: 1px solid #d7dfeb; border-radius: 12px; padding: 1rem; margin: 1rem 0; }
+label { display: block; font-weight: 600; margin: .65rem 0; }
+input, textarea, select, button { font: inherit; }
+input, textarea, select { box-sizing: border-box; width: 100%; padding: .55rem; border: 1px solid #aebbd0; border-radius: 6px; }
+textarea { min-height: 5rem; resize: vertical; }
+button { cursor: pointer; border: 1px solid #aebbd0; border-radius: 6px; padding: .5rem .8rem; background: white; color: #17233a; }
+button.primary { background: #1649a1; color: white; border-color: #1649a1; }
+.row, .actions { display: flex; gap: .6rem; flex-wrap: wrap; align-items: end; }
+.row > label { flex: 1 1 180px; }
+.case h3 { margin: 0 0 .4rem; } .case p { white-space: pre-wrap; } .muted { color: #52627b; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+<h1>QA Casebook</h1>
+<p>A small local test-case organizer. Cases stay in this browser; export a backup to share or move them.</p>
+<section class="card" aria-labelledby="form-heading">
+<h2 id="form-heading">Add a test case</h2>
+<form id="case-form">
+<label>Title <input id="title" required maxlength="200"></label>
+<label>Steps <textarea id="steps" placeholder="One step per line"></textarea></label>
+<label>Expected result <textarea id="expected"></textarea></label>
+<div class="row">
+<label>Priority <select id="priority">
+<option>Medium</option><option>High</option><option>Low</option>
+</select></label>
+<label>Status <select id="status">
+<option>Not run</option><option>Passed</option>
+<option>Failed</option><option>Blocked</option>
+</select></label></div>
+<div class="actions">
+<button class="primary" type="submit">Save case</button>
+<button type="button" id="cancel" hidden>Cancel edit</button>
+</div>
+</form>
+</section>
+<section class="card" aria-labelledby="cases-heading">
+<h2 id="cases-heading">Test cases</h2>
+<div class="row">
+<label>Search <input id="search" type="search"></label>
+<label>Filter status <select id="filter">
+<option>All</option><option>Not run</option><optionPassed</option>
+<option>Failed</option><option>Blocked</option>
+</select></label></div>
+<div class="actions">
+<button type="button" id="export">Export JSON</button>
+<label>Import JSON <input type="file" id="import" accept=".json,application/json"></label>
+</div>
+<p class="muted" id="summary" aria-live="polite"></p>
+<div id="cases"></div>
+</section>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const key = 'qa-casebook-v1';
+const priorities = ['High', 'Medium', 'Low'];
+const statuses = ['Not run', 'Passed', 'Failed', 'Blocked'];
+let items = [], editing = null;
+function valid(c) {
+  return c && typeof c.title === 'string' && c.title.trim() && typeof c.steps === 'string' && typeof c.expected === 'string' && priorities.includes(c.priority) && statuses.includes(c.status);
+}
+try {
+  const stored = JSON.parse(localStorage.getItem(key) || '[]');
+if (Array.isArray(stored)) items = stored.filter(valid);
+} catch (_) { alert('Saved data could not be read.'); }
+function persist() {
+try { localStorage.setItem(key, JSON.stringify(items)); }
+catch (_) { alert('Could not save locally. Export a backup.'); }
+}
+function resetForm() {
+$('case-form').reset(); editing = null;
+$('form-heading').textContent = 'Add a test case';
+$('cancel').hidden = true;
+}
+function node(tag, content) {
+const el = document.createElement(tag); el.textContent = content; return el;
+}
+function render() {
+const query = $('search').value.toLowerCase().trim(), filter = $('filter').value;
+const list = $('cases'); list.replaceChildren(); let shown = 0;
+items.forEach((c, I) => {
+if (filter !== 'All' && c.status !== filter) return;
+if (![c.title, c.steps, c.expected].join(' ').toLowerCase().includes(query)) return;
+shown++;
+const card = node('article', '');
+card.className = 'case';
+card.append(node('h3', c.title), node('p', c.priority + ' | ' + c.status));
+card.append(node('pre', 'Steps:\n' + c.steps), node('pre', 'Expected:\n' + c.expected));
+const edit = node('button', 'Edit'), del = node('button', 'Delete');
+edit.type = del.type = 'button';
+edit.onclick = () => {
+editing = I;
+['title', 'steps', 'expected', 'priority', 'status'].forEach(k => $(k).value = c[k]);
+$('form-heading').textContent = 'Edit test case';
+$('cancel').hidden = false; $('title').focus();
+};
+del.onclick = () => {
+if (confirm('Delete this test case?')) { items.splice(I, 1); resetForm(); persist(); render(); }
+};
+card.append(edit, del); list.append(card);
+});
+$('summary').textContent = shown + ' of ' + items.length + ' test cases';
+}
+$('case-form').onsubmit = e => {
+e.preventDefault(); const c = {};
+['title', 'steps', 'expected', 'priority', 'status'].forEach(k => c[k] = $(k).value.trim());
+if (!valid(c)) { alert('Enter a title and valid values.'); return; }
+if (editing === null) items.push(c); else items[editing] = c;
+persist(); resetForm(); render();
+};
+$('cancel').onclick = resetForm;
+$('search').oninput = render; $('filter').onchange = render;
+$('export').onclick = () => {
+const a = node('a', '');
+const url = URL.createObjectURL(new Blob([JSON.stringify(items, null, 2)], {type: 'application/json'}));
+a.href = url; a.download = 'qa-casebook.json'; a.click();
+setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('import').onchange = async e => {
+const file = e.target.files[0]; if (!file) return;
+try {
+const data = JSON.parse(await file.text());
+if (!Array.isArray(data) || !data.every(valid)) throw new Error('Invalid backup');
+if (confirm('Replace all current cases with this backup?')) {
+items = data; persist(); resetForm(); render();
+}
+} catch (_) { alert('Could not read a valid backup.'); }
+e.target.value = '';
+};
+render();
+</script>
+</body>
+</html>
